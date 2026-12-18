@@ -1,0 +1,50 @@
+[package]
+name = "facetrack"
+version = "0.1.0"
+edition = "2024"
+description = "Head/eye tracking from the built-in MacBook camera via AVFoundation + Vision"
+
+[dependencies]
+anyhow = "1"
+crossbeam-channel = "0.5"
+log = "0.4"
+# `exception` lets us catch NSExceptions thrown by AVFoundation setters
+# (e.g. Center Stage, activeFormat) instead of aborting the process.
+objc2 = { version = "0.6", features = ["exception"] }
+objc2-foundation = "0.3"
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "block2",
+    "dispatch2",
+    "objc2-core-foundation",
+    "objc2-core-media",
+    "objc2-core-video",
+    "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutputBase",
+    "AVCaptureSession",
+    "AVCaptureVideoDataOutput",
+    "AVMediaFormat",
+] }
+objc2-vision = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "objc2-core-video",
+    "VNDetectFaceLandmarksRequest",
+    "VNDetectFaceRectanglesRequest",
+    "VNFaceObservationAccepting",
+    "VNFaceLandmarks",
+    "VNObservation",
+    "VNRequest",
+    "VNRequestHandler",
+    "VNTypes",
+] }
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-core-foundation = "0.3"
+dispatch2 = "0.3"
+block2 = "0.6"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+env_logger = "0.11"
