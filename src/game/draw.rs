@@ -313,11 +313,10 @@ pub fn draw(game: &Game, lib: &Lib, statics: &[Static], list: &mut DrawList, foc
             MonsterKind::Slime => Some(([0.4, 1.0, 0.3], 3.0, 0.8)),
             _ => None,
         };
-        if let Some((col, r, i)) = light {
-            if m.alive() {
+        if let Some((col, r, i)) = light
+            && m.alive() {
                 list.lights.push(GpuLight::new(m.pos + Vec3::Y * 1.3 * m.def.scale, r, col, i));
             }
-        }
         if game.hover.monster == Some(m.id) {
             let s = m.radius(lib) * 1.4 + 0.2;
             list.glow(lib.cursor_ring, Instance::new(Mat4::from_translation(m.pos + Vec3::Y * 0.04) * Mat4::from_rotation_y(time * 1.5) * Mat4::from_scale(Vec3::splat(s))).tint([1.0, 0.15, 0.1]).glow(1.6));
@@ -461,8 +460,8 @@ pub fn draw(game: &Game, lib: &Lib, statics: &[Static], list: &mut DrawList, foc
         }
         let hovered = game.hover.item == Some(it.id);
         list.add(mesh, Instance::new(m).glow(if hovered { 0.6 } else { 0.0 }));
-        if let Some(r) = beam {
-            if r >= Rarity::Magic {
+        if let Some(r) = beam
+            && r >= Rarity::Magic {
                 let col = r.beam();
                 let h = match r {
                     Rarity::Magic => 2.2,
@@ -475,7 +474,6 @@ pub fn draw(game: &Game, lib: &Lib, statics: &[Static], list: &mut DrawList, foc
                 list.glow(lib.fx_ring, Instance::new(Mat4::from_translation(it.pos + Vec3::Y * 0.03) * Mat4::from_scale(Vec3::splat(0.35))).tint(col).glow(0.5 * pulse));
                 list.lights.push(GpuLight::new(it.pos + Vec3::Y * 0.8, 3.5, col, 1.2));
             }
-        }
     }
 
     // Debris.
@@ -493,10 +491,9 @@ pub fn draw(game: &Game, lib: &Lib, statics: &[Static], list: &mut DrawList, foc
     }
 
     // Cursor on the floor.
-    if let Some(g) = game.hover.ground {
-        if game.hover.monster.is_none() && game.state == GameState::Playing {
+    if let Some(g) = game.hover.ground
+        && game.hover.monster.is_none() && game.state == GameState::Playing {
             list.glow(lib.fx_ring, Instance::new(Mat4::from_translation(g + Vec3::Y * 0.04) * Mat4::from_scale(Vec3::splat(0.28))).tint([1.0, 0.9, 0.7]).glow(0.6));
         }
-    }
     game.particles.emit(&mut list.particles, focus, 32.0);
 }

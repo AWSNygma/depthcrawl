@@ -755,13 +755,12 @@ impl Renderer {
             while j < to && sorted[j].0 == mesh {
                 j += 1;
             }
-            if let Some(r) = ranges.get(mesh as usize) {
-                if r.count > 0 {
+            if let Some(r) = ranges.get(mesh as usize)
+                && r.count > 0 {
                     pass.draw_indexed(r.first_index..r.first_index + r.count, r.base_vertex, i as u32..j as u32);
                     stats.draws += 1;
                     stats.triangles += (r.count / 3) as u64 * (j - i) as u64;
                 }
-            }
             i = j;
         }
     }

@@ -157,7 +157,7 @@ impl MonsterKind {
                 aggro: 18.0,
                 armor: 40.0,
                 stride: 2.4,
-                ..d("Malgrath, the Hollow King", SkinId::Boss, 2.6, 7000.0, 46.0, 2.7, 4.2, 1.3, Style::Melee, Act::Swing, 5000)
+                ..d("Malgrath, the Hollow King", SkinId::Boss, 2.6, 6000.0, 36.0, 2.7, 4.2, 1.3, Style::Melee, Act::Swing, 5000)
             },
         }
     }

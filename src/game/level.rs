@@ -627,7 +627,7 @@ impl Level {
             self.try_hazard(&cells, Tile::Lava);
         }
         for i in 0..self.tiles.len() {
-            if self.tiles[i] == Tile::Lava && self.variant[i] % 5 == 0 {
+            if self.tiles[i] == Tile::Lava && self.variant[i].is_multiple_of(5) {
                 let (x, y) = (i as i32 % self.w, i as i32 / self.w);
                 self.lava_lights.push(world_of(x, y) + Vec3::Y * 0.6);
             }
@@ -672,15 +672,21 @@ impl Level {
         if (p - self.start).length() < 3.5 {
             return false;
         }
-        if let Some((sx, sy)) = self.stairs {
-            if (p - world_of(sx, sy)).length() < 3.5 {
+        if let Some((sx, sy)) = self.stairs
+            && (p - world_of(sx, sy)).length() < 3.5 {
                 return false;
             }
-        }
         self.props.iter().all(|o| (o.pos - p).length() > o.kind.solid_radius().max(0.5) + r)
     }
 
     fn prop(&mut self, kind: PropKind, pos: Vec3, yaw: f32, scale: f32, seed: u32) {
+        // Solid props never narrow a corridor: they need open floor all around.
+        if kind.solid_radius() > 0.0 {
+            let (tx, ty) = tile_of(pos);
+            if !(-1..=1).all(|dy| (-1..=1).all(|dx| self.tile(tx + dx, ty + dy).walkable())) {
+                return;
+            }
+        }
         let light = match kind {
             PropKind::Torch => Some(PropLight { offset: Vec3::new(0.0, 2.05, 0.28), color: [1.0, 0.55, 0.22], radius: 7.5, intensity: 3.2, flicker: 1.0 }),
             PropKind::Brazier => Some(PropLight { offset: Vec3::new(0.0, 1.4, 0.0), color: [1.0, 0.45, 0.15], radius: 9.0, intensity: 4.0, flicker: 1.0 }),
@@ -767,7 +773,9 @@ impl Level {
                 };
                 let kind = *rng.pick(kinds);
                 let r_need = kind.solid_radius().max(0.4) + 0.5;
-                if self.free_spot(p, r_need) {
+                let (tx, ty) = tile_of(p);
+                let open = kind.solid_radius() <= 0.0 || (-1..=1).all(|dy| (-1..=1).all(|dx| self.tile(tx + dx, ty + dy).walkable()));
+                if open && self.free_spot(p, r_need) {
                     let yaw = rng.range(0.0, std::f32::consts::TAU);
                     let scale = match kind {
                         PropKind::Stalagmite | PropKind::Spire | PropKind::Crystal => rng.range(0.7, 1.4),
@@ -785,7 +793,7 @@ impl Level {
                     if self.free_spot(p, 0.45) {
                         let kind = if theme == Theme::Abyss { PropKind::Urn } else if rng.chance(0.7) { PropKind::Barrel } else { PropKind::Crate };
                         let s = rng.int(0, 1 << 30) as u32;
-                        self.prop(kind, p, rng.range(0.0, 6.28), 1.0, s);
+                        self.prop(kind, p, rng.range(0.0, std::f32::consts::TAU), 1.0, s);
                     }
                 }
             }
@@ -826,7 +834,7 @@ impl Level {
                     continue;
                 }
                 let depth = rng.range(-16.0, -2.5);
-                self.floaters.push((world_of(x, y) + Vec3::new(rng.range(-1.0, 1.0), depth, rng.range(-1.0, 1.0)), rng.range(0.5, 2.2), rng.range(0.0, 6.28)));
+                self.floaters.push((world_of(x, y) + Vec3::new(rng.range(-1.0, 1.0), depth, rng.range(-1.0, 1.0)), rng.range(0.5, 2.2), rng.range(0.0, std::f32::consts::TAU)));
             }
         }
     }
@@ -997,6 +1005,16 @@ impl Level {
             return None;
         }
         let n = self.tiles.len();
+        // Tiles holding a solid prop near their centre are treated as blocked.
+        let mut prop_block = vec![false; n];
+        for o in &self.props {
+            if o.alive && o.kind.solid_radius() * o.scale > 0.3 {
+                let (x, y) = tile_of(o.pos);
+                if x >= 0 && y >= 0 && x < self.w && y < self.h && (world_of(x, y) - o.pos).length() < 0.9 + o.kind.solid_radius() * o.scale * 0.5 && (x, y) != g && (x, y) != s {
+                    prop_block[self.idx(x, y)] = true;
+                }
+            }
+        }
         let mut gs = vec![f32::MAX; n];
         let mut came = vec![u32::MAX; n];
         let mut open = std::collections::BinaryHeap::new();
@@ -1020,11 +1038,10 @@ impl Level {
                     c = came[c] as usize;
                 }
                 pts.reverse();
-                if let Some(last) = pts.last_mut() {
-                    if self.walkable_at(to) {
+                if let Some(last) = pts.last_mut()
+                    && self.walkable_at(to) {
                         *last = to;
                     }
-                }
                 return Some(self.smooth_path(from, pts));
             }
             expanded += 1;
@@ -1033,7 +1050,7 @@ impl Level {
             }
             for (dx, dy) in DIRS8 {
                 let (nx, ny) = (x + dx, y + dy);
-                if !self.tile(nx, ny).walkable() {
+                if !self.tile(nx, ny).walkable() || prop_block[self.idx(nx, ny)] {
                     continue;
                 }
                 if dx != 0 && dy != 0 && (!self.tile(x + dx, y).walkable() || !self.tile(x, y + dy).walkable()) {
@@ -1076,6 +1093,20 @@ impl Level {
         for i in 0..=steps {
             let p = a + d * (i as f32 / steps as f32);
             if !self.walkable_at(p) || !self.walkable_at(p + side) || !self.walkable_at(p - side) {
+                return false;
+            }
+        }
+        // Solid props along the way.
+        let flat_d = Vec3::new(d.x, 0.0, d.z);
+        let l2 = flat_d.length_squared().max(1e-6);
+        for o in &self.props {
+            let sr = o.kind.solid_radius() * o.scale;
+            if !o.alive || sr <= 0.0 {
+                continue;
+            }
+            let ap = Vec3::new(o.pos.x - a.x, 0.0, o.pos.z - a.z);
+            let t = (ap.dot(flat_d) / l2).clamp(0.0, 1.0);
+            if (ap - flat_d * t).length() < sr + r {
                 return false;
             }
         }

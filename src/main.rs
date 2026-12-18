@@ -19,6 +19,10 @@ fn main() -> anyhow::Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,naga=warn")).init();
     let args: Vec<String> = std::env::args().collect();
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+    if args.iter().any(|a| a == "--autoplay") {
+        let seeds: u64 = flag("--seeds").and_then(|s| s.parse().ok()).unwrap_or(3);
+        return testmode::autoplay(seeds);
+    }
     if let Some(out) = flag("--shot") {
         let eyes = flag("--eyes")
             .unwrap_or_else(|| "0,40,550".into())
@@ -42,6 +46,9 @@ fn main() -> anyhow::Result<()> {
             size,
             frames: flag("--frames").and_then(|s| s.parse().ok()).unwrap_or(30),
             showcase: args.iter().any(|a| a == "--showcase"),
+            hud: args.iter().any(|a| a == "--hud"),
+            panels: args.iter().any(|a| a == "--panels"),
+            title: args.iter().any(|a| a == "--title"),
         });
     }
     app::run()

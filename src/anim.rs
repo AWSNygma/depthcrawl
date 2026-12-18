@@ -299,7 +299,7 @@ fn humanoid(p: &mut Pose, a: &Anim) {
         Act::Cast => {
             let (wu, st, rc) = phases(t, 0.35, 0.55);
             let k = 1.0 - rc;
-            let raise = (-1.0 * wu - 0.55 * st) * k;
+            let raise = (-wu - 0.55 * st) * k;
             sh_l.x = raise + sh_l.x * (1.0 - k);
             sh_r.x = raise + sh_r.x * (1.0 - k);
             sh_l.z = 0.1 - 0.25 * wu * k;

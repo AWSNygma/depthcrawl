@@ -1,5 +1,6 @@
 //! Game simulation: the hero, monsters, combat, skills, loot and the four levels.
 
+pub mod bot;
 pub mod draw;
 pub mod items;
 pub mod level;
@@ -532,8 +533,9 @@ impl Game {
     pub fn make_monster(&mut self, kind: MonsterKind, pos: Vec3, champion: bool) -> Monster {
         let def = kind.def();
         let lvl = 1 + self.depth as u32 * 3 + if def.unique { 2 } else { 0 };
-        let hp_k = if champion { 2.6 } else { 1.0 };
-        let dmg_k = if champion { 1.35 } else { 1.0 };
+        let depth_k = 1.0 + self.depth as f32 * 0.12;
+        let hp_k = if champion { 2.6 } else { 1.0 } * 1.3 * depth_k;
+        let dmg_k = if champion { 1.35 } else { 1.0 } * 1.55 * depth_k;
         let id = self.new_id();
         let name = if champion { format!("{} Champion", def.name) } else { def.name.to_string() };
         let mut anim = Anim { style: def.anim_style, ..Default::default() };
@@ -563,7 +565,7 @@ impl Game {
             special_t: 5.0,
             special2_t: 9.0,
             phase: 0,
-            hover_bob: self.rng.range(0.0, 6.28),
+            hover_bob: self.rng.range(0.0, std::f32::consts::TAU),
             xp_given: false,
             level: lvl,
             burn: 0.0,
@@ -638,12 +640,11 @@ impl Game {
                 continue;
             }
             let lift = if m.def.skin == crate::models::SkinId::Bat || m.def.skin == crate::models::SkinId::Gazer { 0.6 } else { 0.0 };
-            if let Some(t) = ray_capsule(o, d, m.pos + Vec3::Y * lift, m.height(lib), m.radius(lib) + 0.25) {
-                if t < best {
+            if let Some(t) = ray_capsule(o, d, m.pos + Vec3::Y * lift, m.height(lib), m.radius(lib) + 0.25)
+                && t < best {
                     best = t;
                     h.monster = Some(m.id);
                 }
-            }
         }
         if let Some(id) = input.label_hover {
             h.item = Some(id);
@@ -670,11 +671,10 @@ impl Game {
                 h.prop = Some(i);
             }
         }
-        if let Some(g) = h.ground {
-            if self.level.tile_at(g) == Tile::StairsDown {
+        if let Some(g) = h.ground
+            && self.level.tile_at(g) == Tile::StairsDown {
                 h.stairs = true;
             }
-        }
         if h.monster.is_some() {
             h.item = None;
             h.prop = None;
@@ -1035,7 +1035,7 @@ impl Game {
         for m in &mut self.monsters {
             if m.alive() {
                 m.aggro = false;
-                m.hp = (m.hp + m.max_hp * 0.5).min(m.max_hp);
+                m.hp = (m.hp + m.max_hp * if m.def.unique { 0.15 } else { 0.5 }).min(m.max_hp);
             }
         }
         self.boss_awake = false;
@@ -1124,11 +1124,10 @@ impl Game {
             if s.t >= s.dur {
                 self.player.swing = None;
                 self.player.anim.act = Act::None;
-                if !input.lmb {
-                    if let Order::Attack(_) = self.player.order {
+                if !input.lmb
+                    && let Order::Attack(_) = self.player.order {
                         self.player.order = Order::None;
                     }
-                }
             } else {
                 self.player.swing = Some(s);
             }
@@ -1206,11 +1205,10 @@ impl Game {
             let p = &mut self.player;
             if flat(g - p.pos).length() <= arrive {
                 p.path.clear();
-                if let Order::Move(_) = p.order {
-                    if !input.lmb {
+                if let Order::Move(_) = p.order
+                    && !input.lmb {
                         p.order = Order::None;
                     }
-                }
             } else if let Some(&wp) = p.path.first() {
                 let d = flat(wp - p.pos);
                 let dist = d.length();
@@ -1219,9 +1217,26 @@ impl Game {
                 } else {
                     let step = (speed * dt).min(dist);
                     let dir = d / dist;
-                    p.pos += dir * step;
-                    moved = step / dt;
-                    turn_toward(&mut p.yaw, yaw_of(dir), dt * 14.0);
+                    // Slide around anything in the way: try the direct step, then angled ones.
+                    let mut best = (f32::MIN, p.pos, dir);
+                    for a in [0.0f32, 0.6, -0.6, 1.2, -1.2] {
+                        let sd = Quat::from_rotation_y(a) * dir;
+                        let np = self.level.collide(p.pos + sd * step, 0.38, false);
+                        let progress = (np - p.pos).dot(dir) - a.abs() * 0.001;
+                        if progress > best.0 {
+                            best = (progress, np, sd);
+                        }
+                        if a == 0.0 && progress > step * 0.7 {
+                            break;
+                        }
+                    }
+                    let travelled = (best.1 - p.pos).length();
+                    p.pos = best.1;
+                    moved = travelled / dt;
+                    turn_toward(&mut p.yaw, yaw_of(best.2), dt * 14.0);
+                    if travelled < step * 0.1 {
+                        p.repath = 0.0;
+                    }
                 }
             }
         }
@@ -1393,7 +1408,7 @@ impl Game {
             (m.pos, m.kind, m.def, m.champion, m.level, m.id)
         };
         self.player.kills += 1;
-        let xp = (def.xp as f32 * if champion { 3.0 } else { 1.0 }) as u32;
+        let xp = (def.xp as f32 * if champion { 2.5 } else { 1.0 } * 0.85) as u32;
         self.gain_xp(xp);
         let s = if def.shatter { Sfx::BoneBreak } else { Sfx::EnemyDeath };
         self.sound(s, pos, if def.unique { 1.0 } else { 0.7 });
@@ -1481,16 +1496,16 @@ impl Game {
             let a = self.rng.range(0.0, std::f32::consts::TAU);
             let r = self.rng.range(0.6, 2.2);
             let c = from + Vec3::new(a.cos() * r, 0.0, a.sin() * r);
-            if self.level.walkable_at(c) && self.loot.iter().all(|l| (l.pos - c).length() > 0.5) {
+            if self.level.reachable(c) && (self.level.collide(c, 0.3, false) - c).length() < 0.01 && self.loot.iter().all(|l| (l.pos - c).length() > 0.5) {
                 to = c;
                 break;
             }
         }
-        if !self.level.walkable_at(to) {
+        if !self.level.reachable(to) {
             to = self.player.pos;
         }
         let id = self.new_id();
-        let yaw = self.rng.range(0.0, 6.28);
+        let yaw = self.rng.range(0.0, std::f32::consts::TAU);
         let rare = matches!(&loot, Loot::Item(it) if it.rarity >= Rarity::Rare);
         self.loot.push(GroundItem { id, pos: Vec3::new(to.x, 0.0, to.z), from: from + Vec3::Y * 0.8, t: 0.0, loot, yaw });
         if rare {
@@ -1522,7 +1537,7 @@ impl Game {
                     self.refresh_stats();
                 } else if self.player.inventory.len() < INVENTORY_SIZE {
                     let better = self.player.equip[slot].as_ref().is_some_and(|e| it.score() > e.score() * 1.05);
-                    let hint = if better { "  ▲ upgrade — press I to equip" } else { "" };
+                    let hint = if better { "  (upgrade, press I to equip)" } else { "" };
                     self.message(format!("Picked up {}{hint}", it.name), it.rarity.color());
                     self.player.inventory.push(it);
                 } else {
@@ -1623,7 +1638,7 @@ impl Game {
         let col = [0.35, 0.22, 0.12, 1.0];
         self.particles.burst(&mut self.rng, pos + Vec3::Y * 0.5, Vec3::ZERO, &Burst { n: 25, speed: (2.0, 5.0), up: 1.2, life: (0.6, 1.2), size: (0.08, 0.04), color0: col, color1: [0.2, 0.12, 0.06, 0.0], gravity: 12.0, bounce: 0.3, kind: 2.0, ..Default::default() });
         for k in 0..6 {
-            let a = self.rng.range(0.0, 6.28);
+            let a = self.rng.range(0.0, std::f32::consts::TAU);
             let vel = Vec3::new(a.cos() * self.rng.range(1.5, 4.0), self.rng.range(3.0, 7.0), a.sin() * self.rng.range(1.5, 4.0));
             let spin = self.rng.unit3() * self.rng.range(4.0, 12.0);
             self.debris.push(Debris {
@@ -1804,8 +1819,8 @@ impl Game {
         // Boss room trigger.
         if let (Some(bid), Some(room)) = (self.boss, self.level.boss_room) {
             let (tx, ty) = tile_of(ppos);
-            if !self.boss_awake && tx >= room.x && ty >= room.y && tx < room.x + room.w && ty < room.y + room.h {
-                if let Some(bi) = self.monster_index(bid) {
+            if !self.boss_awake && tx >= room.x && ty >= room.y && tx < room.x + room.w && ty < room.y + room.h
+                && let Some(bi) = self.monster_index(bid) {
                     self.boss_awake = true;
                     self.monsters[bi].aggro = true;
                     self.monsters[bi].anim.start(Act::Roar);
@@ -1816,7 +1831,6 @@ impl Game {
                     self.events.push(Event::Ambience(Ambience::Boss));
                     self.events.push(Event::Banner("Malgrath, the Hollow King".into(), "\"You crawled all this way to die at my feet?\"".into()));
                 }
-            }
         }
         for i in 0..n {
             let def = self.monsters[i].def;
@@ -1931,8 +1945,7 @@ impl Game {
                         let reach = def.range + if ranged { 0.0 } else { 0.38 + radius * 0.3 };
                         let los = dist < 18.0 && self.level.line_of_sight(m.pos, ppos);
                         if dist <= reach && m.cd <= 0.0 && (los || dist < 2.0) {
-                            let lead = if ranged { Vec3::ZERO } else { Vec3::ZERO };
-                            self.monsters[i].state = MState::Attack { t: 0.0, hit: false, aim: ppos + lead };
+                            self.monsters[i].state = MState::Attack { t: 0.0, hit: false, aim: ppos };
                             self.monsters[i].anim.start(def.act);
                             if let Style::Slam { radius } = def.style {
                                 let at = self.monsters[i].pos + to_p.normalize_or_zero() * (radius * 0.5);
@@ -2099,7 +2112,7 @@ impl Game {
     fn summon(&mut self, at: Vec3, kind: MonsterKind, n: usize, r: f32) {
         for _ in 0..n {
             for _ in 0..10 {
-                let a = self.rng.range(0.0, 6.28);
+                let a = self.rng.range(0.0, std::f32::consts::TAU);
                 let p = at + Vec3::new(a.cos(), 0.0, a.sin()) * self.rng.range(1.5, r + 1.5);
                 if self.level.walkable_at(p) {
                     let mut m = self.make_monster(kind, p, false);
@@ -2395,7 +2408,7 @@ impl Game {
                 }
                 EffectKind::Burning { radius, dps, player } => {
                     if self.rng.chance(dt * 25.0) {
-                        let a = self.rng.range(0.0, 6.28);
+                        let a = self.rng.range(0.0, std::f32::consts::TAU);
                         let r = self.rng.range(0.0, *radius);
                         let pos = e.pos + Vec3::new(a.cos() * r, 0.1, a.sin() * r);
                         let life = self.rng.range(0.3, 0.7);

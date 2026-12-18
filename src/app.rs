@@ -265,14 +265,7 @@ impl State {
         let renderer = Renderer::new(&device, &queue, format, &lib.meshes);
 
         let egui_ctx = egui::Context::default();
-        let mut visuals = egui::Visuals::dark();
-        visuals.window_fill = egui::Color32::from_rgba_premultiplied(14, 11, 10, 240);
-        visuals.panel_fill = visuals.window_fill;
-        visuals.window_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(140, 110, 60));
-        visuals.widgets.inactive.weak_bg_fill = egui::Color32::from_rgb(40, 32, 26);
-        visuals.widgets.hovered.weak_bg_fill = egui::Color32::from_rgb(70, 52, 34);
-        visuals.selection.bg_fill = egui::Color32::from_rgb(140, 90, 40);
-        egui_ctx.set_visuals(visuals);
+        crate::hud::style(&egui_ctx);
         let egui_state = egui_winit::State::new(egui_ctx.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(device.limits().max_texture_dimension_2d as usize));
         let egui_renderer = egui_wgpu::Renderer::new(&device, format, egui_wgpu::RendererOptions::default());
 
@@ -442,8 +435,8 @@ impl State {
     }
 
     fn poll_tracker(&mut self) {
-        if let Tracker::Starting(rx) = &self.tracker {
-            if let Ok(r) = rx.try_recv() {
+        if let Tracker::Starting(rx) = &self.tracker
+            && let Ok(r) = rx.try_recv() {
                 self.tracker = match r {
                     Ok(t) => {
                         let info = t.camera_info();
@@ -459,7 +452,6 @@ impl State {
                     }
                 };
             }
-        }
         let Tracker::Running(t) = &self.tracker else { return };
         let Some(cam) = self.camera.clone() else { return };
         let rx = t.receiver();
@@ -751,20 +743,19 @@ impl State {
                 }
             }
         }
-        if let Some(au) = &self.audio {
-            if !matches!(a, UiAction::SettingsChanged) {
+        if let Some(au) = &self.audio
+            && !matches!(a, UiAction::SettingsChanged) {
                 au.play(Sfx::UiClick, 0.5, 0.0);
             }
-        }
     }
 
     fn update_camera_texture(&mut self, ctx: &egui::Context) {
         if !self.hud.show_debug {
             return;
         }
-        if let Tracker::Running(t) = &self.tracker {
-            if self.camera_tex_at.elapsed() > Duration::from_millis(60) {
-                if let Some(pf) = t.preview() {
+        if let Tracker::Running(t) = &self.tracker
+            && self.camera_tex_at.elapsed() > Duration::from_millis(60)
+                && let Some(pf) = t.preview() {
                     let img = egui::ColorImage::from_rgba_unmultiplied([pf.width as usize, pf.height as usize], &pf.rgba);
                     match &mut self.camera_tex {
                         Some(h) => h.set(img, egui::TextureOptions::LINEAR),
@@ -772,8 +763,6 @@ impl State {
                     }
                     self.camera_tex_at = Instant::now();
                 }
-            }
-        }
     }
 
     fn status(&self, view: &View) -> Status {

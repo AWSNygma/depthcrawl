@@ -21,6 +21,13 @@ pub struct ShotOptions {
     pub size: (u32, u32),
     pub frames: u32,
     pub showcase: bool,
+    pub hud: bool,
+    pub panels: bool,
+    pub title: bool,
+}
+
+fn raw_ppp(ctx: &egui::Context, ppp: f32) {
+    ctx.set_pixels_per_point(ppp);
 }
 
 pub fn snapshot(o: ShotOptions) -> Result<()> {
@@ -33,7 +40,9 @@ pub fn snapshot(o: ShotOptions) -> Result<()> {
     println!("model library: {} meshes, {} triangles, {} characters, built in {:.0} ms", lib.meshes.len(), tris, lib.skins.len(), t0.elapsed().as_secs_f32() * 1000.0);
     let mut renderer = Renderer::new(&device, &queue, format, &lib.meshes);
     let mut game = Game::new(o.seed);
-    game.begin();
+    if !o.title {
+        game.begin();
+    }
     if o.depth > 0 {
         game.goto_level(o.depth);
     }
@@ -62,6 +71,27 @@ pub fn snapshot(o: ShotOptions) -> Result<()> {
     });
     let tview = tex.create_view(&Default::default());
     let mut list = DrawList::default();
+    let egui_ctx = egui::Context::default();
+    crate::hud::style(&egui_ctx);
+    let mut egui_r = egui_wgpu::Renderer::new(&device, format, egui_wgpu::RendererOptions::default());
+    let mut hud = crate::hud::Hud::new();
+    hud.show_inventory = o.panels;
+    hud.show_character = o.panels;
+    if o.hud {
+        hud.message("Picked up Grimbite Runeblade  (upgrade, press I to equip)".into(), [255, 225, 90]);
+        hud.banner(game.level.theme.name().into(), game.level.theme.subtitle().into());
+        // Two frames so egui has fonts and layout.
+        for _ in 0..2 {
+            let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(o.size.0 as f32 / 2.0, o.size.1 as f32 / 2.0))), ..Default::default() };
+            raw_ppp(&egui_ctx, 2.0);
+            let warm = egui_ctx.run_ui(raw, |_| {});
+            for (id, deltas) in &warm.textures_delta.set {
+                for delta in deltas.iter() {
+                    egui_r.update_texture(&device, &queue, *id, delta);
+                }
+            }
+        }
+    }
     for (k, eye) in o.eyes.iter().enumerate() {
         let rig = Rig {
             yaw: s.yaw_deg.to_radians(),
@@ -81,6 +111,67 @@ pub fn snapshot(o: ShotOptions) -> Result<()> {
         let t2 = std::time::Instant::now();
         let mut enc = device.create_command_encoder(&Default::default());
         renderer.render(&mut enc, &tview, o.size, &view, &mut list, &scene, &post);
+        if o.hud {
+            let ppp = 2.0;
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(o.size.0 as f32 / ppp, o.size.1 as f32 / ppp))),
+                ..Default::default()
+            };
+            raw_ppp(&egui_ctx, ppp);
+            let status = crate::hud::Status {
+                fps: 120.0,
+                tracking: true,
+                source: "camera".into(),
+                eye: *eye,
+                camera_fps: 30.0,
+                vision_ms: 5.0,
+                latency_ms: 60.0,
+                camera_name: "MacBook Pro Camera".into(),
+                tracker_error: None,
+                preview: None,
+                preview_size: egui::Vec2::ZERO,
+                popout_hero_mm: 0.0,
+                draws: 0,
+                tris: 0,
+                lights: 0,
+                particles: 0,
+            };
+            let mut settings = s.clone();
+            for _ in 0..3 {
+                let warm = egui_ctx.run_ui(raw.clone(), |ui| {
+                    let _ = hud.ui(ui.ctx(), &game, &view, &lib, &mut settings, &status, ppp, 0.0);
+                });
+                for (id, deltas) in &warm.textures_delta.set {
+                    for delta in deltas.iter() {
+                        egui_r.update_texture(&device, &queue, *id, delta);
+                    }
+                }
+            }
+            let full = egui_ctx.run_ui(raw, |ui| {
+                let _ = hud.ui(ui.ctx(), &game, &view, &lib, &mut settings, &status, ppp, 1.0 / 60.0);
+            });
+            let prims = egui_ctx.tessellate(full.shapes, full.pixels_per_point);
+            for (id, deltas) in &full.textures_delta.set {
+                for delta in deltas.iter() {
+                    egui_r.update_texture(&device, &queue, *id, delta);
+                }
+            }
+            let sd = egui_wgpu::ScreenDescriptor { size_in_pixels: [o.size.0, o.size.1], pixels_per_point: full.pixels_per_point };
+            let extra = egui_r.update_buffers(&device, &queue, &mut enc, &prims, &sd);
+            {
+                let pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("egui"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &tview, depth_slice: None, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let mut pass = pass.forget_lifetime();
+                egui_r.render(&mut pass, &prims, &sd);
+            }
+            queue.submit(extra);
+        }
         queue.submit([enc.finish()]);
         device.poll(wgpu::PollType::wait_indefinitely()).ok();
         let gpu_ms = t2.elapsed().as_secs_f32() * 1000.0;
@@ -141,5 +232,32 @@ fn save_png(path: &std::path::Path, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
     enc.set_depth(png::BitDepth::Eight);
     let mut wr = enc.write_header()?;
     wr.write_image_data(rgba)?;
+    Ok(())
+}
+
+pub fn autoplay(seeds: u64) -> Result<()> {
+    let lib = Lib::build();
+    for seed in 0..seeds {
+        let t = std::time::Instant::now();
+        let mut game = Game::new(seed * 7919 + 13);
+        let rep = game.autoplay(&lib, 40.0);
+        println!(
+            "seed {seed}: min life per level {:?} · {} potions · victory={} deaths={} game time {:.1} min (sim {:.1}s) · hero level {} · {} kills · {} items · {} gold · per level {:?}",
+            rep.min_hp.map(|x| (x * 100.0).round()),
+            rep.potions_used,
+            rep.victory,
+            rep.deaths,
+            rep.time / 60.0,
+            t.elapsed().as_secs_f32(),
+            rep.player_level,
+            rep.kills,
+            rep.items,
+            rep.gold,
+            rep.level_times.iter().map(|x| (x / 60.0 * 10.0).round() / 10.0).collect::<Vec<_>>()
+        );
+        for l in rep.log.iter().take(14) {
+            println!("    {l}");
+        }
+    }
     Ok(())
 }

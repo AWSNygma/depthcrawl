@@ -129,6 +129,8 @@ impl Hud {
         }
         let bg = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("hud-bg")));
         let fg = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("hud-fg")));
+        // Bars, orbs and the minimap sit below windows; banners and overlays above.
+        let mid = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("hud-mid")));
 
         if game.state == GameState::Title {
             self.title(ctx, &fg, screen, settings, st, &mut actions);
@@ -183,11 +185,10 @@ impl Hud {
                 bg.rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0, rgb(col)), StrokeKind::Inside);
             }
             bg.galley(r.min + vec2(5.0, 2.0), galley, rgb(col));
-            if hovered {
-                if let Loot::Item(it) = &l.loot {
+            if hovered
+                && let Loot::Item(it) = &l.loot {
                     self.tooltip_at(&fg, r.right_top() + vec2(8.0, 0.0), it, game.player.equip[it.slot.index()].as_ref(), screen, ctx);
                 }
-            }
         }
         self.label_hover = hover;
 
@@ -236,9 +237,9 @@ impl Hud {
             fg.text(p, Align2::CENTER_CENTER, s, FontId::proportional(16.0), c.gamma_multiply(a));
         }
 
-        self.top_left(&fg, screen, game, st, settings);
-        self.minimap(&fg, screen, game, false);
-        self.bottom_bar(&fg, screen, game, pointer);
+        self.top_left(&mid, screen, game, st, settings);
+        self.minimap(&mid, screen, game, false);
+        self.bottom_bar(&mid, screen, game, pointer);
         if self.show_map {
             self.minimap(&fg, screen, game, true);
         }
@@ -293,7 +294,22 @@ impl Hud {
     fn title(&mut self, ctx: &egui::Context, fg: &egui::Painter, screen: Rect, settings: &Settings, st: &Status, actions: &mut Vec<UiAction>) {
         let c = screen.center();
         let t = ctx.input(|i| i.time) as f32;
-        let ty = screen.top() + screen.height() * 0.26;
+        let ty = screen.top() + screen.height() * 0.22;
+        // Scrims keep the text readable over the lit floor while leaving the hero, centre stage, uncovered.
+        let scrim = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::unique("title-scrim")));
+        let band = |y0: f32, a0: u8, y1: f32, a1: u8| {
+            let mut m = egui::Mesh::default();
+            let (c0, c1) = (Color32::from_black_alpha(a0), Color32::from_black_alpha(a1));
+            m.colored_vertex(pos2(screen.left(), y0), c0);
+            m.colored_vertex(pos2(screen.right(), y0), c0);
+            m.colored_vertex(pos2(screen.right(), y1), c1);
+            m.colored_vertex(pos2(screen.left(), y1), c1);
+            m.add_triangle(0, 1, 2);
+            m.add_triangle(0, 2, 3);
+            scrim.add(egui::Shape::mesh(m));
+        };
+        band(screen.top(), 200, ty + 110.0, 0);
+        band(screen.bottom() - 300.0, 0, screen.bottom(), 215);
         for (k, a) in [(6.0, 40u8), (3.0, 80u8)] {
             fg.text(pos2(c.x + k, ty + k), Align2::CENTER_CENTER, "DEPTHCRAWL", FontId::proportional(92.0), Color32::from_rgba_unmultiplied(0, 0, 0, a));
         }
@@ -301,7 +317,7 @@ impl Hud {
         fg.text(pos2(c.x, ty), Align2::CENTER_CENTER, "DEPTHCRAWL", FontId::proportional(92.0), Color32::from_rgb((225.0 * glow) as u8, (160.0 * glow) as u8, (80.0 * glow) as u8));
         fg.text(pos2(c.x, ty + 62.0), Align2::CENTER_CENTER, "Four levels down to the throne of the Hollow King", FontId::proportional(20.0), Color32::from_rgb(200, 185, 160));
         let (msg, col) = if st.tracking {
-            (format!("● Tracking your eyes at {:.0} cm — move your head: the dungeon is a diorama behind and in front of the glass", st.eye.z / 10.0), Color32::from_rgb(120, 230, 140))
+            (format!("Tracking your eyes at {:.0} cm — move your head: the dungeon is a diorama behind and in front of the glass", st.eye.z / 10.0), Color32::from_rgb(120, 230, 140))
         } else if let Some(e) = &st.tracker_error {
             (format!("Camera unavailable ({e}) — 3D follows the mouse in the menu instead"), Color32::from_rgb(240, 160, 120))
         } else if settings.source == crate::head::Source::Camera {
@@ -309,23 +325,29 @@ impl Hud {
         } else {
             (format!("Head tracking: {}", st.source), Color32::from_rgb(200, 200, 200))
         };
-        fg.text(pos2(c.x, screen.bottom() - 120.0), Align2::CENTER_CENTER, msg, FontId::proportional(16.0), col);
-        fg.text(pos2(c.x, screen.bottom() - 92.0), Align2::CENTER_CENTER, "For the strongest 3D: one eye works too — close one and lean side to side.", FontId::proportional(14.0), Color32::from_rgb(160, 150, 140));
-        egui::Area::new(egui::Id::unique("title-buttons")).fixed_pos(pos2(c.x - 110.0, ty + 120.0)).show(ctx, |ui| {
-            ui.spacing_mut().item_spacing.y = 10.0;
-            let big = |s: &str| egui::RichText::new(s).size(20.0);
-            if ui.add_sized([220.0, 42.0], egui::Button::new(big("Enter the Crypt"))).clicked() {
-                actions.push(UiAction::Begin);
-            }
-            if ui.add_sized([220.0, 32.0], egui::Button::new("Settings")).clicked() {
-                self.show_menu = !self.show_menu;
-            }
-            if ui.add_sized([220.0, 32.0], egui::Button::new("Controls")).clicked() {
-                self.show_help = !self.show_help;
-            }
-            if ui.add_sized([220.0, 32.0], egui::Button::new("Quit")).clicked() {
-                actions.push(UiAction::Quit);
-            }
+        fg.text(pos2(c.x, screen.bottom() - 112.0), Align2::CENTER_CENTER, msg, FontId::proportional(17.0), col);
+        fg.text(pos2(c.x, screen.bottom() - 84.0), Align2::CENTER_CENTER, "For the strongest 3D: one eye works too — close one and lean side to side.", FontId::proportional(15.0), Color32::from_rgb(190, 180, 165));
+        let row_w = 240.0 + 3.0 * 150.0 + 3.0 * 12.0;
+        egui::Area::new(egui::Id::unique("title-buttons")).fade_in(false).fixed_pos(pos2(c.x - row_w * 0.5, screen.bottom() - 200.0)).show(ctx, |ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let solid = |text: egui::RichText, fill: Color32| egui::Button::new(text).fill(fill).stroke(egui::Stroke::new(1.0, Color32::from_rgb(120, 90, 55)));
+            ui.horizontal(|ui| {
+                let start = solid(egui::RichText::new("Enter the Crypt").size(21.0).color(Color32::from_rgb(245, 215, 160)), Color32::from_rgb(70, 38, 22));
+                if ui.add_sized([240.0, 44.0], start).clicked() {
+                    actions.push(UiAction::Begin);
+                }
+                let dark = Color32::from_rgb(26, 21, 17);
+                let small = |s: &str| egui::RichText::new(s).size(16.0).color(Color32::from_rgb(215, 200, 180));
+                if ui.add_sized([150.0, 44.0], solid(small("Settings"), dark)).clicked() {
+                    self.show_menu = !self.show_menu;
+                }
+                if ui.add_sized([150.0, 44.0], solid(small("Controls"), dark)).clicked() {
+                    self.show_help = !self.show_help;
+                }
+                if ui.add_sized([150.0, 44.0], solid(small("Quit"), dark)).clicked() {
+                    actions.push(UiAction::Quit);
+                }
+            });
         });
         if self.show_help {
             help(ctx, &mut self.show_help);
@@ -334,16 +356,18 @@ impl Hud {
 
     fn top_left(&self, fg: &egui::Painter, screen: Rect, game: &Game, st: &Status, settings: &Settings) {
         let p = screen.left_top() + vec2(18.0, 16.0);
+        fg.rect_filled(Rect::from_min_size(p - vec2(10.0, 8.0), vec2(250.0, 76.0 + if game.player.fury > 0.0 { 20.0 } else { 0.0 })), CornerRadius::same(5), Color32::from_black_alpha(150));
         fg.text(p, Align2::LEFT_TOP, game.level.theme.name(), FontId::proportional(20.0), Color32::from_rgb(220, 180, 120));
         fg.text(p + vec2(0.0, 24.0), Align2::LEFT_TOP, format!("Dungeon level {} of 4", game.depth + 1), FontId::proportional(13.0), Color32::from_rgb(170, 160, 150));
         let (s, c) = if !settings.head_coupled {
             ("3D off (T)".to_string(), Color32::from_rgb(160, 160, 160))
         } else if st.tracking {
-            (format!("● 3D · eyes at {:.0} cm", st.eye.z / 10.0), Color32::from_rgb(110, 220, 130))
+            (format!("3D on · eyes at {:.0} cm", st.eye.z / 10.0), Color32::from_rgb(110, 220, 130))
         } else {
-            (format!("○ 3D · {}", st.source), Color32::from_rgb(220, 190, 120))
+            (format!("3D · {}", st.source), Color32::from_rgb(220, 190, 120))
         };
-        fg.text(p + vec2(0.0, 44.0), Align2::LEFT_TOP, s, FontId::proportional(13.0), c);
+        fg.circle_filled(p + vec2(5.0, 52.0), 4.5, c);
+        fg.text(p + vec2(14.0, 44.0), Align2::LEFT_TOP, s, FontId::proportional(13.0), c);
         let mut y = 66.0;
         if game.player.fury > 0.0 {
             fg.text(p + vec2(0.0, y), Align2::LEFT_TOP, format!("Fury {:.0}s", game.player.fury), FontId::proportional(14.0), Color32::from_rgb(120, 220, 255));
@@ -440,7 +464,7 @@ impl Hud {
         let gap = 8.0;
         let n_slots = 6;
         let bar_w = n_slots as f32 * slot + (n_slots - 1) as f32 * gap;
-        let bar_rect = Rect::from_min_max(pos2(cx - bar_w / 2.0 - 16.0, bottom - slot - 34.0), pos2(cx + bar_w / 2.0 + 16.0, bottom));
+        let bar_rect = Rect::from_min_max(pos2(cx - bar_w / 2.0 - 16.0, bottom - slot - 46.0), pos2(cx + bar_w / 2.0 + 16.0, bottom));
         self.bar_top = bar_rect.top() - 20.0;
         fg.rect_filled(bar_rect, CornerRadius::same(6), Color32::from_rgba_unmultiplied(10, 8, 7, 215));
         fg.rect_stroke(bar_rect, CornerRadius::same(6), Stroke::new(1.5, GOLD.gamma_multiply(0.7)), StrokeKind::Outside);
@@ -451,7 +475,7 @@ impl Hud {
         fg.rect_filled(Rect::from_min_size(xp_r.min, vec2(xp_r.width() * frac.clamp(0.0, 1.0), xp_r.height())), CornerRadius::same(2), Color32::from_rgb(200, 170, 70));
         fg.text(xp_r.center_top() - vec2(0.0, 2.0), Align2::CENTER_BOTTOM, format!("Level {}  ·  {} / {} XP", p.level, p.xp, xp_for(p.level)), FontId::proportional(11.0), Color32::from_rgb(190, 180, 160));
         // Skill slots: attack, then the five spells.
-        let y0 = bar_rect.top() + 10.0;
+        let y0 = bar_rect.top() + 16.0;
         let mut tooltip: Option<(Rect, String, String)> = None;
         for k in 0..n_slots {
             let r = Rect::from_min_size(pos2(cx - bar_w / 2.0 + k as f32 * (slot + gap), y0), vec2(slot, slot));
@@ -509,8 +533,11 @@ impl Hud {
             let a = 0.3 + 0.3 * (t * 6.0).sin().abs();
             fg.circle_stroke(pos2(bar_rect.left() - orb_r - 20.0, bottom - orb_r - 18.0), orb_r + 8.0, Stroke::new(3.0, Color32::from_rgba_unmultiplied(255, 40, 30, (a * 255.0) as u8)));
         }
-        fg.text(bar_rect.right_top() + vec2(-8.0, -4.0), Align2::RIGHT_BOTTOM, format!("{} gold", p.gold), FontId::proportional(13.0), Color32::from_rgb(230, 200, 90));
-        fg.text(bar_rect.left_top() + vec2(8.0, -4.0), Align2::LEFT_BOTTOM, "I inventory · C character · Tab map · Esc menu", FontId::proportional(11.0), Color32::from_rgb(150, 140, 130));
+        let gr = Rect::from_min_size(bar_rect.right_top() + vec2(-110.0, -24.0), vec2(110.0, 20.0));
+        fg.rect_filled(gr, CornerRadius::same(4), Color32::from_black_alpha(160));
+        fg.text(gr.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, format!("{} gold", p.gold), FontId::proportional(13.0), Color32::from_rgb(230, 200, 90));
+        fg.text(bar_rect.left_bottom() + vec2(0.0, 2.0), Align2::LEFT_TOP, "", FontId::proportional(1.0), Color32::TRANSPARENT);
+        fg.text(pos2(bar_rect.center().x, bar_rect.top() + 2.0), Align2::CENTER_TOP, "I inventory · C character · Tab map · H help · Esc menu", FontId::proportional(9.5), Color32::from_rgb(140, 130, 120));
         if let Some((r, title, body)) = tooltip {
             let pos = pos2(r.center().x - 150.0, r.top() - 12.0);
             let galley = fg.layout(body, FontId::proportional(13.0), Color32::from_rgb(210, 200, 185), 300.0);
@@ -536,7 +563,7 @@ impl Hud {
         }
         if let Some(e) = equipped {
             let d = it.score() - e.score();
-            let (s, c) = if d > 0.5 { (format!("▲ better than your {}", e.name), Color32::from_rgb(110, 230, 120)) } else if d < -0.5 { (format!("▼ worse than your {}", e.name), Color32::from_rgb(230, 110, 100)) } else { ("≈ similar to what you wear".into(), Color32::from_rgb(200, 200, 200)) };
+            let (s, c) = if d > 0.5 { (format!("Better than your {}", e.name), Color32::from_rgb(110, 230, 120)) } else if d < -0.5 { (format!("Worse than your {}", e.name), Color32::from_rgb(230, 110, 100)) } else { ("Similar to what you wear".into(), Color32::from_rgb(200, 200, 200)) };
             lines.push((s, c, 13.0));
         } else {
             lines.push(("Empty slot — will be equipped on pickup".into(), Color32::from_rgb(110, 230, 120), 13.0));
@@ -561,7 +588,7 @@ impl Hud {
 
     fn inventory(&mut self, ctx: &egui::Context, game: &Game, actions: &mut Vec<UiAction>) {
         let mut open = self.show_inventory;
-        egui::Window::new("Inventory").open(&mut open).resizable(false).collapsible(false).anchor(Align2::RIGHT_CENTER, vec2(-20.0, -40.0)).show(ctx, |ui| {
+        egui::Window::new("Inventory").open(&mut open).resizable(false).collapsible(false).anchor(Align2::RIGHT_TOP, vec2(-20.0, 250.0)).show(ctx, |ui| {
             ui.label(egui::RichText::new("Equipped").color(GOLD));
             egui::Grid::new("equip").spacing([6.0, 6.0]).show(ui, |ui| {
                 for (k, slot) in SLOTS.iter().enumerate() {
@@ -609,7 +636,7 @@ impl Hud {
         let mut open = self.show_character;
         let p = &game.player;
         let s = &p.stats;
-        egui::Window::new("Character").open(&mut open).resizable(false).collapsible(false).anchor(Align2::LEFT_CENTER, vec2(20.0, -40.0)).show(ctx, |ui| {
+        egui::Window::new("Character").open(&mut open).resizable(false).collapsible(false).anchor(Align2::LEFT_TOP, vec2(20.0, 110.0)).show(ctx, |ui| {
             ui.label(egui::RichText::new(format!("Knight of the Lantern — level {}", p.level)).size(17.0).color(GOLD));
             ui.label(format!("Experience {} / {}", p.xp, xp_for(p.level)));
             ui.separator();
@@ -745,12 +772,12 @@ fn item_cell(ui: &mut egui::Ui, it: Option<&Item>, placeholder: &str, w: f32) ->
 fn slot_glyph(it: &Item) -> &'static str {
     use crate::game::items::Slot;
     match it.slot {
-        Slot::Weapon => "⚔",
-        Slot::Armor => "▣",
-        Slot::Helm => "◓",
-        Slot::Boots => "◢",
-        Slot::Ring => "○",
-        Slot::Amulet => "◇",
+        Slot::Weapon => "WPN",
+        Slot::Armor => "ARM",
+        Slot::Helm => "HLM",
+        Slot::Boots => "BTS",
+        Slot::Ring => "RNG",
+        Slot::Amulet => "AMU",
     }
 }
 
@@ -764,7 +791,7 @@ fn item_tooltip(ui: &mut egui::Ui, it: &Item, eq: Option<&Item>) {
     }
     if let Some(e) = eq {
         let d = it.score() - e.score();
-        let (s, c) = if d > 0.5 { ("▲ upgrade", Color32::from_rgb(110, 230, 120)) } else if d < -0.5 { ("▼ downgrade", Color32::from_rgb(230, 110, 100)) } else { ("≈ similar", Color32::GRAY) };
+        let (s, c) = if d > 0.5 { ("Upgrade", Color32::from_rgb(110, 230, 120)) } else if d < -0.5 { ("Downgrade", Color32::from_rgb(230, 110, 100)) } else { ("Similar", Color32::GRAY) };
         ui.label(egui::RichText::new(format!("{s} over {}", e.name)).color(c));
     }
 }
@@ -812,6 +839,18 @@ fn draw_icon(p: &egui::Painter, r: Rect, s: Option<Skill>) {
             p.circle_stroke(c + vec2(5.0, 5.0) * k, 9.0 * k, Stroke::new(2.0 * k, Color32::from_rgb(255, 140, 40)));
         }
     }
+}
+
+/// The game's egui look: dark leather and brass.
+pub fn style(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.window_fill = Color32::from_rgb(16, 13, 11);
+    visuals.panel_fill = visuals.window_fill;
+    visuals.window_stroke = Stroke::new(1.0, Color32::from_rgb(140, 110, 60));
+    visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(40, 32, 26);
+    visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(70, 52, 34);
+    visuals.selection.bg_fill = Color32::from_rgb(140, 90, 40);
+    ctx.set_visuals(visuals);
 }
 
 pub fn help(ctx: &egui::Context, open: &mut bool) {

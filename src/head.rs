@@ -202,11 +202,10 @@ impl HeadTracker {
             }
             Source::Camera => {}
         }
-        if let Some(lost) = self.lost_at {
-            if lost.elapsed() > Duration::from_millis(700) {
+        if let Some(lost) = self.lost_at
+            && lost.elapsed() > Duration::from_millis(700) {
                 self.tracking = false;
             }
-        }
         let target = if self.tracking {
             let ahead = self
                 .last_obs
