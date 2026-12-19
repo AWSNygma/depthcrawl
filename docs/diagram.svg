@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 400" font-family="Helvetica, Arial, sans-serif" font-size="14">
+  <rect width="860" height="400" fill="#15110e"/>
+  <!-- behind the glass -->
+  <rect x="40" y="40" width="330" height="320" fill="#211a14"/>
+  <text x="60" y="68" fill="#a89580">BEHIND THE GLASS (z &lt; 0)</text>
+  <text x="60" y="88" fill="#a89580">floor, far walls, chasms</text>
+  <!-- in front -->
+  <text x="420" y="68" fill="#a89580">IN FRONT OF THE GLASS (z &gt; 0)</text>
+  <text x="420" y="88" fill="#a89580">hero, monsters, spells, meteors</text>
+  <!-- glass -->
+  <line x1="370" y1="30" x2="370" y2="370" stroke="#7fb6ff" stroke-width="4"/>
+  <text x="300" y="388" fill="#7fb6ff">screen glass, z = 0</text>
+  <!-- tilted floor receding behind -->
+  <line x1="120" y1="110" x2="430" y2="330" stroke="#c9a47a" stroke-width="6"/>
+  <text x="120" y="102" fill="#c9a47a">dungeon floor (tilted, 52° pitch)</text>
+  <!-- hero standing out -->
+  <line x1="352" y1="273" x2="400" y2="205" stroke="#e05050" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="404" cy="199" r="9" fill="#eee"/>
+  <text x="418" y="196" fill="#eee">hero's head, +28 mm</text>
+  <circle cx="352" cy="273" r="5" fill="#c9a47a"/>
+  <text x="200" y="300" fill="#c9a47a">floor under hero, −21 mm</text>
+  <!-- eye -->
+  <circle cx="790" cy="200" r="12" fill="none" stroke="#8fe39c" stroke-width="3"/>
+  <circle cx="790" cy="200" r="4" fill="#8fe39c"/>
+  <text x="742" y="235" fill="#8fe39c">tracked eye</text>
+  <text x="738" y="253" fill="#8fe39c">~56 cm away</text>
+  <!-- rays -->
+  <line x1="790" y1="200" x2="404" y2="199" stroke="#8fe39c" stroke-dasharray="5 5"/>
+  <line x1="790" y1="200" x2="352" y2="273" stroke="#8fe39c" stroke-dasharray="5 5"/>
+  <line x1="790" y1="200" x2="370" y2="30" stroke="#8fe39c" stroke-opacity="0.5"/>
+  <line x1="790" y1="200" x2="370" y2="370" stroke="#8fe39c" stroke-opacity="0.5"/>
+  <text x="560" y="110" fill="#8fe39c" fill-opacity="0.8" transform="rotate(22 560 110)">off-axis frustum through the window edges</text>
+  <!-- camera -->
+  <rect x="362" y="22" width="16" height="10" fill="#7fb6ff"/>
+  <text x="386" y="32" fill="#7fb6ff">camera</text>
+</svg>

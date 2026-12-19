@@ -2,6 +2,10 @@
 
 A Diablo-style action RPG with four levels, its own renderer, and procedurally built models. It is written for a 14" MacBook Pro (M5 Max). The FaceTime camera tracks your eyes, and the game renders an off-axis perspective from that eye position. The screen behaves like a window into a diorama: the floor sits behind the glass, while the hero, monsters and meteors rise out in front of it. You see the effect by moving your head. No glasses are needed.
 
+![Parallax as the eye moves](docs/parallax.gif)
+
+**[How the head-coupled 3D works, and what this proof of concept shows →](docs/3d-mechanic.md)**
+
 ## Run
 
 ```sh
@@ -87,7 +91,9 @@ Verified:
 - The autoplay bot beats all four bosses on 16 of 16 seeds, taking about 8 to 9 minutes of game time per run.
 - Headless renders of every level, the HUD, the panels and the title screen have been checked by eye.
 
+- It runs live in a window on a 14" MacBook Pro (M5 Max, macOS 26), and the camera tracks the viewer.
+
 Not yet verified:
-- Play in a live window with the camera, including frame pacing at 120 Hz.
+- Frame pacing at 120 Hz and the tracking latency.
 - The camera FOV (65°), which is an estimate. If depth looks wrong when you move toward or away from the screen, this value is the first to check.
 - How the synthesised sound actually sounds.
